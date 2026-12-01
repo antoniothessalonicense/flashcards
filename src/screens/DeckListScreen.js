@@ -6,12 +6,13 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as Clipboard from 'expo-clipboard';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { z } from 'zod';
 import * as Speech from 'expo-speech';
 
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
 import { useNavigation } from '@react-navigation/native';
-import { eq, like, asc, sql } from 'drizzle-orm';
+import { eq, like, asc, sql, inArray } from 'drizzle-orm';
 import db from '../../db';
 import { sets, cards } from '../../db/schema';
 import CreateDeckModal from '../components/CreateDeckModal';
@@ -219,6 +220,18 @@ function DeckListScreen({ decks = [], totalCardsCount = 0, deckStats = [] }) {
   const [exportModalVisible, setExportModalVisible] = useState(false);
   const [exportFileName, setExportFileName] = useState('');
   const [exportActionDeckId, setExportActionDeckId] = useState(null);
+  const [exportFormat, setExportFormat] = useState('json');
+  const [wifiModalVisible, setWifiModalVisible] = useState(false);
+  const [wifiHost, setWifiHost] = useState('10.0.2.2:3000');
+  const [wifiSyncLoading, setWifiSyncLoading] = useState(false);
+
+  useEffect(() => {
+    AsyncStorage.getItem('@wifi_sync_host')
+      .then((savedHost) => {
+        if (savedHost && savedHost.trim()) setWifiHost(savedHost.trim());
+      })
+      .catch(() => {});
+  }, []);
 
   const [voicesConfigModalVisible, setVoicesConfigModalVisible] = useState(false);
   const [voiceSelectionModalVisible, setVoiceSelectionModalVisible] = useState(false);
@@ -466,6 +479,256 @@ function DeckListScreen({ decks = [], totalCardsCount = 0, deckStats = [] }) {
     }
   };
 
+  const importSyncPayload = async (syncData) => {
+    const incomingSets = Array.isArray(syncData.sets) ? syncData.sets : [];
+    const deletedDeckIds = Array.isArray(syncData.deletedDeckIds) ? syncData.deletedDeckIds.filter(Boolean) : [];
+    const deletedCardIds = Array.isArray(syncData.deletedCardIds) ? syncData.deletedCardIds.filter(Boolean) : [];
+
+    // 1. Remove cartões e conjuntos excluídos no Web Studio (usando índice idx_cards_set_id e PK)
+    if (deletedCardIds.length > 0) {
+      for (let i = 0; i < deletedCardIds.length; i += 400) {
+        const chunk = deletedCardIds.slice(i, i + 400);
+        await db.delete(cards).where(inArray(cards.id, chunk));
+      }
+    }
+    if (deletedDeckIds.length > 0) {
+      for (let i = 0; i < deletedDeckIds.length; i += 400) {
+        const chunk = deletedDeckIds.slice(i, i + 400);
+        await db.delete(cards).where(inArray(cards.set_id, chunk));
+        await db.delete(sets).where(inArray(sets.id, chunk));
+      }
+    }
+
+    let upsertedDecksCount = 0;
+    let upsertedCardsCount = 0;
+
+    // 2. Upsert de conjuntos e cartões preservando 100% do progresso de estudo existente
+    for (const deckData of incomingSets) {
+      if (!deckData || typeof deckData !== 'object') continue;
+      const deckId = deckData.id ? String(deckData.id) : genId();
+      const title = (deckData.title || 'Conjunto Sem Título').trim();
+      const description = deckData.description || '';
+      const frontLanguage = deckData.frontLanguage || 'pt-BR';
+      const backLanguage = deckData.backLanguage || 'en-US';
+      const priority = Number(deckData.priority || 0);
+
+      await db
+        .insert(sets)
+        .values({
+          id: deckId,
+          title,
+          description,
+          frontLanguage,
+          backLanguage,
+          priority,
+          next_review_date: Number(deckData.next_review_date || Date.now()),
+          last_review_date: Number(deckData.last_review_date || 0),
+          totalReviews: Number(deckData.totalReviews || 0),
+        })
+        .onConflictDoUpdate({
+          target: sets.id,
+          set: {
+            title,
+            description,
+            frontLanguage,
+            backLanguage,
+            priority,
+          },
+        });
+
+      upsertedDecksCount++;
+
+      const deckCards = Array.isArray(deckData.cards) ? deckData.cards : [];
+      for (const cardData of deckCards) {
+        const front = (cardData.front || cardData.frente || '').trim();
+        const back = (cardData.back || cardData.verso || '').trim();
+        if (!front || !back) continue;
+
+        const cardId = cardData.id ? String(cardData.id) : genId();
+        const tag = cardData.tag ? String(cardData.tag).trim() : null;
+        const isImportant = cardData.isImportant ? 1 : 0;
+
+        await db
+          .insert(cards)
+          .values({
+            id: cardId,
+            set_id: deckId,
+            front,
+            back,
+            tag,
+            isImportant,
+            next_review_date: Number(cardData.next_review_date || Date.now()),
+            ease_factor: Number(cardData.ease_factor || 250),
+            difficultyStatus: cardData.difficultyStatus || 'new',
+          })
+          .onConflictDoUpdate({
+            target: cards.id,
+            set: {
+              set_id: deckId,
+              front,
+              back,
+              tag,
+              isImportant,
+            },
+          });
+
+        upsertedCardsCount++;
+      }
+
+      // 3. Recalcula next_review_date do conjunto com base no índice idx_cards_set_id + idx_cards_next_review_date
+      const minRow = await db
+        .select({ minDate: sql`MIN(${cards.next_review_date})`.mapWith(Number) })
+        .from(cards)
+        .where(eq(cards.set_id, deckId))
+        .get();
+
+      if (minRow && minRow.minDate !== null && !Number.isNaN(minRow.minDate)) {
+        await db.update(sets).set({ next_review_date: minRow.minDate }).where(eq(sets.id, deckId));
+      }
+    }
+
+    Alert.alert(
+      'Sincronização Concluída!',
+      `Conjuntos atualizados/importados: ${upsertedDecksCount}\nCartões processados: ${upsertedCardsCount}\nExclusões aplicadas: ${deletedDeckIds.length + deletedCardIds.length}\n\nSeu histórico de revisões foi 100% preservado!`
+    );
+  };
+
+  const normalizeWifiBaseUrl = (hostInput) => {
+    const clean = (hostInput || '').trim().replace(/\/+$/, '');
+    if (!clean) return 'http://10.0.2.2:3000';
+    return clean.startsWith('http://') || clean.startsWith('https://') ? clean : `http://${clean}`;
+  };
+
+  const handleWifiPushToSite = async () => {
+    if (wifiSyncLoading) return;
+    try {
+      setWifiSyncLoading(true);
+      const baseUrl = normalizeWifiBaseUrl(wifiHost);
+      await AsyncStorage.setItem('@wifi_sync_host', wifiHost.trim());
+
+      const setsPayload = [];
+      for (const deck of decks) {
+        const deckCards = await db.select().from(cards).where(eq(cards.set_id, deck.id)).all();
+        setsPayload.push({
+          id: deck.id,
+          title: deck.title,
+          description: deck.description || '',
+          frontLanguage: deck.frontLanguage || 'pt-BR',
+          backLanguage: deck.backLanguage || 'en-US',
+          priority: deck.priority ?? 0,
+          next_review_date: deck.next_review_date ?? 0,
+          last_review_date: deck.last_review_date ?? 0,
+          totalReviews: deck.totalReviews ?? 0,
+          cards: deckCards.map(c => ({
+            id: c.id,
+            front: c.front,
+            back: c.back,
+            tag: c.tag || null,
+            isImportant: c.isImportant ? 1 : 0,
+            next_review_date: c.next_review_date ?? 0,
+            ease_factor: c.ease_factor ?? 250,
+            difficultyStatus: c.difficultyStatus || 'new',
+          })),
+        });
+      }
+
+      const response = await fetch(`${baseUrl}/api/sync`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'flashcards_sync_v1',
+          source: 'app',
+          deletedDeckIds: [],
+          deletedCardIds: [],
+          sets: setsPayload,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Servidor respondeu com status ${response.status}`);
+      }
+
+      Alert.alert(
+        'Enviado para o Site! 📡',
+        `${setsPayload.length} conjunto(s) enviados pelo Wi-Fi para o seu computador.\n\nOlhe o navegador do PC — seus cartões já estão prontos lá para editar ou adicionar novos!`
+      );
+    } catch (error) {
+      console.error('Erro no envio Wi-Fi:', error);
+      Alert.alert(
+        'Não foi possível conectar ao PC',
+        `Verifique se:\n1. O comando "npm run studio" está rodando no PC.\n2. O IP digitado (${wifiHost}) aparece no topo do site no PC.\n3. Celular e PC estão no mesmo Wi-Fi.`
+      );
+    } finally {
+      setWifiSyncLoading(false);
+    }
+  };
+
+  const handleWifiPullFromSite = async () => {
+    if (wifiSyncLoading) return;
+    try {
+      setWifiSyncLoading(true);
+      const baseUrl = normalizeWifiBaseUrl(wifiHost);
+      await AsyncStorage.setItem('@wifi_sync_host', wifiHost.trim());
+
+      const response = await fetch(`${baseUrl}/api/sync`);
+      if (!response.ok) {
+        throw new Error(`Servidor respondeu com status ${response.status}`);
+      }
+
+      const syncData = await response.json();
+      if (!syncData || !Array.isArray(syncData.sets) || syncData.sets.length === 0) {
+        Alert.alert('Site Vazio', 'Nenhum conjunto encontrado no servidor Wi-Fi do PC.');
+        return;
+      }
+
+      // Baixa automaticamente qualquer imagem ilustrativa local:// criada no Site via Wi-Fi
+      const imgDir = `${FileSystem.documentDirectory}card_images/`;
+      const dirInfo = await FileSystem.getInfoAsync(imgDir);
+      if (!dirInfo.exists) {
+        await FileSystem.makeDirectoryAsync(imgDir, { intermediates: true });
+      }
+
+      const localImgRegex = /<img[^>]*>\s*local:\/\/([^<\s]+)\s*<\/img>/gi;
+      const filesToDownload = new Set();
+
+      for (const s of syncData.sets) {
+        for (const c of s.cards || []) {
+          const texts = [c.front || '', c.back || ''];
+          for (const t of texts) {
+            let match;
+            while ((match = localImgRegex.exec(t)) !== null) {
+              if (match[1]) filesToDownload.add(match[1].trim());
+            }
+            localImgRegex.lastIndex = 0;
+          }
+        }
+      }
+
+      for (const fileName of filesToDownload) {
+        const localUri = `${imgDir}${fileName}`;
+        const fileInfo = await FileSystem.getInfoAsync(localUri);
+        if (!fileInfo.exists) {
+          try {
+            await FileSystem.downloadAsync(`${baseUrl}/images/${fileName}`, localUri);
+          } catch (imgErr) {
+            console.warn('Falha ao baixar imagem via Wi-Fi:', fileName, imgErr);
+          }
+        }
+      }
+
+      setWifiModalVisible(false);
+      await importSyncPayload(syncData);
+    } catch (error) {
+      console.error('Erro ao puxar via Wi-Fi:', error);
+      Alert.alert(
+        'Não foi possível receber do PC',
+        `Verifique se o servidor Wi-Fi está ativo no PC e se o endereço (${wifiHost}) está correto.`
+      );
+    } finally {
+      setWifiSyncLoading(false);
+    }
+  };
+
   const handleJSONClipboardImport = async () => {
     try {
       console.log('=== INICIANDO IMPORTAÇÃO DE JSON DA ÁREA DE TRANSFERÊNCIA ===');
@@ -486,6 +749,12 @@ function DeckListScreen({ decks = [], totalCardsCount = 0, deckStats = [] }) {
         parsedData = JSON.parse(sanitizedContent);
       } catch (jsonError) {
         Alert.alert('JSON Inválido', 'JSON Inválido ou mal formatado.');
+        return;
+      }
+
+      if (parsedData && typeof parsedData === 'object' && parsedData.type === 'flashcards_sync_v1' && Array.isArray(parsedData.sets)) {
+        setImportModalVisible(false);
+        await importSyncPayload(parsedData);
         return;
       }
 
@@ -630,6 +899,12 @@ function DeckListScreen({ decks = [], totalCardsCount = 0, deckStats = [] }) {
 
       setImportModalVisible(false);
 
+      if (isJson && parsedData && typeof parsedData === 'object' && parsedData.type === 'flashcards_sync_v1' && Array.isArray(parsedData.sets)) {
+        // == FLUXO SYNC V1 (WEB STUDIO) — UPSERT PRESERVANDO PROGRESSO ==
+        await importSyncPayload(parsedData);
+        return;
+      }
+
       if (isJson && parsedData && typeof parsedData === 'object' && Array.isArray(parsedData.cartoes)) {
         // == FLUXO JSON ==
         const cartoesMapeados = parsedData.cartoes.map(item => ({
@@ -700,15 +975,16 @@ function DeckListScreen({ decks = [], totalCardsCount = 0, deckStats = [] }) {
       setCardModal(true);
     } else if (action === 'share' || action === 'export') {
       const deckCards = await db.select().from(cards).where(eq(cards.set_id, deckId)).all();
-      if (deckCards.length === 0) {
-        Alert.alert('Baralho Vazio', 'Não há cartões neste conjunto para compartilhar.');
-        return;
-      }
       if (action === 'export') {
         setExportActionDeckId(deckId);
+        setExportFormat('json');
         setExportFileName(deck.title.replace(/[^a-zA-Z0-9_-]/g, '_'));
         setExportModalVisible(true);
       } else {
+        if (deckCards.length === 0) {
+          Alert.alert('Baralho Vazio', 'Não há cartões neste conjunto para compartilhar.');
+          return;
+        }
         const textToShare = deckCards.map(c => `P: ${c.front}\nR: ${c.back}`).join('\n\n');
         await Share.share({ message: `Confira meu conjunto de estudos "${deck.title}":\n\n${textToShare}` });
       }
@@ -720,7 +996,8 @@ function DeckListScreen({ decks = [], totalCardsCount = 0, deckStats = [] }) {
   const handleExportAllMD = async () => {
     setDailyGoalMenuVisible(false);
     setExportActionDeckId(null);
-    setExportFileName('todos_conjuntos');
+    setExportFormat('json');
+    setExportFileName('flashcards_sync_backup');
     setExportModalVisible(true);
   };
 
@@ -733,6 +1010,64 @@ function DeckListScreen({ decks = [], totalCardsCount = 0, deckStats = [] }) {
     try {
       const isAll = exportActionDeckId === null;
       const decksToExport = isAll ? decks : decks.filter(d => d.id === exportActionDeckId);
+
+      if (exportFormat === 'json') {
+        const setsPayload = [];
+        for (const deck of decksToExport) {
+          const deckCards = await db.select().from(cards).where(eq(cards.set_id, deck.id)).all();
+          setsPayload.push({
+            id: deck.id,
+            title: deck.title,
+            description: deck.description || '',
+            frontLanguage: deck.frontLanguage || 'pt-BR',
+            backLanguage: deck.backLanguage || 'en-US',
+            priority: deck.priority ?? 0,
+            next_review_date: deck.next_review_date ?? 0,
+            last_review_date: deck.last_review_date ?? 0,
+            totalReviews: deck.totalReviews ?? 0,
+            cards: deckCards.map(c => ({
+              id: c.id,
+              front: c.front,
+              back: c.back,
+              tag: c.tag || null,
+              isImportant: c.isImportant ? 1 : 0,
+              next_review_date: c.next_review_date ?? 0,
+              ease_factor: c.ease_factor ?? 250,
+              difficultyStatus: c.difficultyStatus || 'new',
+            })),
+          });
+        }
+
+        const syncPayload = {
+          type: 'flashcards_sync_v1',
+          exportedAt: Date.now(),
+          deletedDeckIds: [],
+          deletedCardIds: [],
+          sets: setsPayload,
+        };
+
+        const baseName = exportFileName.trim().replace(/\.(txt|json)$/i, '');
+        const safeName = `${baseName}.json`;
+        const fileUri = `${FileSystem.cacheDirectory}${safeName}`;
+
+        await FileSystem.writeAsStringAsync(fileUri, JSON.stringify(syncPayload, null, 2), {
+          encoding: FileSystem.EncodingType.UTF8,
+        });
+
+        const isSharingAvailable = await Sharing.isAvailableAsync();
+        if (isSharingAvailable) {
+          await Sharing.shareAsync(fileUri, {
+            mimeType: 'application/json',
+            dialogTitle: 'Exportar JSON para o Web Studio',
+            UTI: 'public.json',
+          });
+        } else {
+          Alert.alert('Erro', 'O compartilhamento não está disponível neste dispositivo.');
+        }
+
+        setExportModalVisible(false);
+        return;
+      }
       
       let textToExport = '';
       for (const deck of decksToExport) {
@@ -747,7 +1082,8 @@ function DeckListScreen({ decks = [], totalCardsCount = 0, deckStats = [] }) {
         });
       }
       
-      const safeName = exportFileName.trim().endsWith('.txt') ? exportFileName.trim() : `${exportFileName.trim()}.txt`;
+      const baseName = exportFileName.trim().replace(/\.(txt|json)$/i, '');
+      const safeName = `${baseName}.txt`;
       const fileUri = `${FileSystem.cacheDirectory}${safeName}`;
       
       await FileSystem.writeAsStringAsync(fileUri, textToExport.trim(), { encoding: FileSystem.EncodingType.UTF8 });
@@ -1285,9 +1621,28 @@ function DeckListScreen({ decks = [], totalCardsCount = 0, deckStats = [] }) {
         gap: 10,
       }}>
         <TouchableOpacity
+          onPress={() => setWifiModalVisible(true)}
+          style={{
+            flex: 0.95,
+            backgroundColor: theme.surface,
+            borderWidth: 1,
+            borderColor: theme.accent,
+            borderRadius: 12,
+            height: 48,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 6,
+          }}
+        >
+          <Ionicons name="wifi-outline" size={17} color={theme.accent} />
+          <Text style={{ fontSize: 13, fontWeight: '700', color: theme.accent }}>Wi-Fi PC</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
           onPress={handleImport}
           style={{
-            flex: 1,
+            flex: 0.95,
             backgroundColor: theme.surface,
             borderWidth: 1,
             borderColor: theme.border,
@@ -1296,7 +1651,7 @@ function DeckListScreen({ decks = [], totalCardsCount = 0, deckStats = [] }) {
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'center',
-            gap: 8,
+            gap: 6,
           }}
         >
           <Ionicons name="cloud-download-outline" size={17} color={theme.textPrimary} />
@@ -1552,14 +1907,104 @@ function DeckListScreen({ decks = [], totalCardsCount = 0, deckStats = [] }) {
         </View>
       </Modal>
 
+      {/* Modal de Sincronização Wi-Fi com o Site no PC */}
+      <Modal visible={wifiModalVisible} transparent animationType="fade" onRequestClose={() => setWifiModalVisible(false)}>
+        <View style={styles.wsModalOverlay}>
+          <View style={styles.wsModalBox}>
+            <Text style={styles.wsModalTitle}>📡 Sincronizar Wi-Fi com o PC</Text>
+            <Text style={{ color: theme.gray, fontSize: 12, marginBottom: 12, lineHeight: 18 }}>
+              Digite o endereço IP:Porta que aparece no topo verde do site aberto no seu computador (ou use 10.0.2.2:3000 no Emulador Android):
+            </Text>
+
+            <TextInput
+              style={styles.wsInput}
+              placeholder="Ex: 192.168.1.15:3000"
+              placeholderTextColor={theme.textSecondary}
+              value={wifiHost}
+              onChangeText={setWifiHost}
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, marginBottom: 16 }}>
+              <TouchableOpacity
+                onPress={() => setWifiHost('10.0.2.2:3000')}
+                style={{ backgroundColor: theme.card, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, borderWidth: 1, borderColor: theme.border }}
+              >
+                <Text style={{ color: theme.accent, fontSize: 11, fontWeight: 'bold' }}>🤖 Emulador (10.0.2.2:3000)</Text>
+              </TouchableOpacity>
+            </View>
+
+            <TouchableOpacity onPress={handleWifiPushToSite} disabled={wifiSyncLoading} style={{ marginBottom: 10 }}>
+              <View style={[styles.wsModalConfirm, { width: '100%', backgroundColor: theme.accent, paddingVertical: 12 }]}>
+                <Text style={styles.wsModalConfirmText}>
+                  {wifiSyncLoading ? '⏳ Sincronizando...' : '📤 1. Enviar Cartões do App para o Site'}
+                </Text>
+              </View>
+            </TouchableOpacity>
+
+            <TouchableOpacity onPress={handleWifiPullFromSite} disabled={wifiSyncLoading} style={{ marginBottom: 14 }}>
+              <View style={[styles.wsModalConfirm, { width: '100%', backgroundColor: theme.success, paddingVertical: 12 }]}>
+                <Text style={styles.wsModalConfirmText}>
+                  {wifiSyncLoading ? '⏳ Sincronizando...' : '📥 2. Receber Alterações e Imagens do Site'}
+                </Text>
+              </View>
+            </TouchableOpacity>
+
+            <View style={styles.wsModalActions}>
+              <TouchableOpacity onPress={() => setWifiModalVisible(false)}>
+                <Text style={styles.wsModalCancel}>Fechar</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {/* Modal de Exportação de Arquivo */}
       <Modal visible={exportModalVisible} transparent animationType="fade" onRequestClose={() => setExportModalVisible(false)}>
         <View style={styles.wsModalOverlay}>
           <View style={styles.wsModalBox}>
             <Text style={styles.wsModalTitle}>Exportar Cartões</Text>
             <Text style={{ color: theme.gray, fontSize: 13, marginBottom: 12 }}>
-              Escolha um nome para o arquivo que será salvo no dispositivo:
+              Escolha o formato e o nome do arquivo que será exportado:
             </Text>
+
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
+              <TouchableOpacity
+                onPress={() => setExportFormat('json')}
+                style={{
+                  flex: 1,
+                  paddingVertical: 10,
+                  paddingHorizontal: 10,
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  borderColor: exportFormat === 'json' ? theme.accent : theme.border,
+                  backgroundColor: exportFormat === 'json' ? theme.accentSoft : theme.card,
+                  alignItems: 'center',
+                }}
+              >
+                <Text style={{ color: theme.white, fontWeight: 'bold', fontSize: 13 }}>🌐 JSON (Web Studio)</Text>
+                <Text style={{ color: theme.gray, fontSize: 10, marginTop: 2 }}>Preserva IDs e progresso</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => setExportFormat('txt')}
+                style={{
+                  flex: 1,
+                  paddingVertical: 10,
+                  paddingHorizontal: 10,
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  borderColor: exportFormat === 'txt' ? theme.accent : theme.border,
+                  backgroundColor: exportFormat === 'txt' ? theme.accentSoft : theme.card,
+                  alignItems: 'center',
+                }}
+              >
+                <Text style={{ color: theme.white, fontWeight: 'bold', fontSize: 13 }}>📄 TXT (#CONJUNTO)</Text>
+                <Text style={{ color: theme.gray, fontSize: 10, marginTop: 2 }}>Apenas texto simples</Text>
+              </TouchableOpacity>
+            </View>
+
             <TextInput 
               style={styles.wsInput} 
               placeholder="Ex: meus_flashcards" 
@@ -1573,7 +2018,9 @@ function DeckListScreen({ decks = [], totalCardsCount = 0, deckStats = [] }) {
               </TouchableOpacity>
               <TouchableOpacity onPress={executeFileExport}>
                 <View style={styles.wsModalConfirm}>
-                  <Text style={styles.wsModalConfirmText}>Exportar Arquivo</Text>
+                  <Text style={styles.wsModalConfirmText}>
+                    Exportar {exportFormat === 'json' ? '.JSON' : '.TXT'}
+                  </Text>
                 </View>
               </TouchableOpacity>
             </View>
@@ -1718,7 +2165,9 @@ function DeckListScreen({ decks = [], totalCardsCount = 0, deckStats = [] }) {
         onClose={() => setMenuVisible(false)}
         onMenuItemPress={(id) => {
           setMenuVisible(false);
+          if (id === 'wifi_sync') setWifiModalVisible(true);
           if (id === 'import') handleImport();
+          if (id === 'export_web_json') handleExportAllMD();
           if (id === 'statistics') navigation.navigate('Statistics');
           if (id === 'settings') navigation.navigate('Configuracoes');
           if (id === 'icon_size') {

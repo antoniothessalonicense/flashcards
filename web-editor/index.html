@@ -1,0 +1,1312 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Flashcards Web Studio — Wi-Fi Sync & Imagens</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --card: #1e293b;
+      --card-hover: #26354d;
+      --border: #334155;
+      --text: #f8fafc;
+      --text-sec: #94a3b8;
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.14);
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --radius: 10px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .topbar {
+      min-height: 62px;
+      background-color: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 20px;
+      flex-shrink: 0;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 17px;
+      letter-spacing: -0.3px;
+    }
+
+    .wifi-badge {
+      font-size: 12px;
+      background: rgba(34, 197, 94, 0.14);
+      color: #4ade80;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-weight: 700;
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .wifi-badge.offline {
+      background: rgba(245, 158, 11, 0.14);
+      color: #fbbf24;
+      border-color: rgba(245, 158, 11, 0.35);
+    }
+
+    .top-stats {
+      display: flex;
+      gap: 14px;
+      font-size: 12px;
+      color: var(--text-sec);
+    }
+
+    .top-stats strong {
+      color: var(--text);
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .btn:hover { background: var(--card-hover); }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #090d16;
+      border-color: var(--accent);
+      font-weight: 700;
+    }
+    .btn-primary:hover { background: #7dd3fc; }
+
+    .btn-success {
+      background: var(--success);
+      color: #052e16;
+      border-color: var(--success);
+      font-weight: 700;
+    }
+    .btn-success:hover { filter: brightness(1.1); }
+
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.14);
+      color: #fca5a5;
+      border-color: rgba(239, 68, 68, 0.35);
+    }
+    .btn-danger:hover { background: rgba(239, 68, 68, 0.25); }
+
+    .btn-sm { padding: 4px 8px; font-size: 11px; }
+
+    .workspace {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    .sidebar {
+      width: 300px;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+    }
+
+    .sidebar-header {
+      padding: 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .input, select, textarea {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 11px;
+      border-radius: 8px;
+      font-size: 13px;
+      outline: none;
+      width: 100%;
+    }
+
+    .input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+
+    .deck-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .deck-item {
+      padding: 11px 12px;
+      border-radius: var(--radius);
+      border: 1px solid transparent;
+      background: rgba(30, 41, 59, 0.45);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      transition: all 0.12s ease;
+    }
+
+    .deck-item:hover { background: var(--card); }
+    .deck-item.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+    }
+
+    .deck-item-title {
+      font-weight: 700;
+      font-size: 14px;
+      margin-bottom: 3px;
+      word-break: break-word;
+    }
+
+    .deck-item-meta {
+      font-size: 11px;
+      color: var(--text-sec);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .badge {
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-size: 10px;
+      font-weight: 700;
+      background: var(--card);
+      color: var(--text-sec);
+    }
+
+    .badge-p {
+      background: rgba(245, 158, 11, 0.2);
+      color: var(--warning);
+    }
+
+    .main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .deck-header {
+      padding: 14px 22px;
+      background: rgba(17, 24, 39, 0.75);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .deck-fields {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      flex: 1;
+    }
+
+    .quick-add {
+      padding: 12px 22px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .quick-add-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--text-sec);
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .tag-pills {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .quick-add-grid {
+      display: grid;
+      grid-template-columns: 1.2fr 1.2fr 170px auto;
+      gap: 10px;
+      align-items: start;
+    }
+
+    .quick-add-grid textarea {
+      height: 54px;
+      resize: vertical;
+    }
+
+    .filter-bar {
+      padding: 10px 22px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--bg);
+    }
+
+    .cards-container {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 22px 40px;
+    }
+
+    .cards-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    .cards-table th {
+      text-align: left;
+      padding: 10px 8px;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--text-sec);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      background: var(--bg);
+      z-index: 2;
+    }
+
+    .cards-table td {
+      padding: 8px 6px;
+      border-bottom: 1px solid rgba(51, 65, 85, 0.5);
+      vertical-align: top;
+    }
+
+    .cards-table tr:hover td { background: rgba(30, 41, 59, 0.35); }
+
+    .cell-textarea {
+      width: 100%;
+      min-height: 44px;
+      background: var(--surface);
+      border: 1px solid transparent;
+      border-radius: 6px;
+      color: var(--text);
+      padding: 7px 9px;
+      font-size: 13px;
+      resize: vertical;
+      line-height: 1.4;
+    }
+
+    .cell-textarea:focus {
+      border-color: var(--accent);
+      background: var(--bg);
+    }
+
+    .thumb-preview {
+      margin-top: 6px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(15, 23, 42, 0.8);
+      border: 1px solid var(--border);
+      padding: 4px 8px;
+      border-radius: 8px;
+      font-size: 11px;
+      color: var(--accent);
+    }
+
+    .thumb-preview img {
+      height: 38px;
+      width: 38px;
+      object-fit: cover;
+      border-radius: 5px;
+    }
+
+    .star-btn {
+      background: transparent;
+      border: none;
+      font-size: 18px;
+      cursor: pointer;
+      opacity: 0.35;
+    }
+    .star-btn.active { opacity: 1; }
+
+    .status-pill {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 99px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .status-new { background: rgba(56, 189, 248, 0.15); color: #38bdf8; }
+    .status-good, .status-easy { background: rgba(34, 197, 94, 0.15); color: #4ade80; }
+    .status-hard, .status-again { background: rgba(239, 68, 68, 0.15); color: #f87171; }
+
+    .empty-state {
+      text-align: center;
+      padding: 60px 20px;
+      color: var(--text-sec);
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.72);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 50;
+      padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      width: 100%;
+      max-width: 680px;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .icon-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(115px, 1fr));
+      gap: 8px;
+      max-height: 320px;
+      overflow-y: auto;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: var(--card);
+      border: 1px solid var(--accent);
+      color: var(--text);
+      padding: 12px 18px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+      display: none;
+      z-index: 100;
+    }
+  </style>
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="brand">
+      <span>⚡ Flashcards Web Studio</span>
+      <span id="wifiBadge" class="wifi-badge offline">📡 Verificando Servidor Wi-Fi...</span>
+    </div>
+
+    <div class="top-stats">
+      <span>Conjuntos: <strong id="statDecks">0</strong></span>
+      <span>Cartões: <strong id="statCards">0</strong></span>
+      <span>Excluídos: <strong id="statDeleted">0</strong></span>
+    </div>
+
+    <div class="top-actions">
+      <input type="file" id="fileInput" accept=".json,.txt,.md" style="display: none" />
+      <input type="file" id="imageFileInput" accept="image/*" style="display: none" />
+      <button class="btn btn-success" onclick="pullFromWifiServer()" title="Carregar dados enviados pelo App via Wi-Fi">
+        🔄 Puxar do App (Wi-Fi)
+      </button>
+      <button class="btn btn-primary" onclick="pushToWifiServer(true)" title="Disponibilizar alterações para o App puxar via Wi-Fi">
+        📡 Salvar p/ Wi-Fi do App
+      </button>
+      <button class="btn" onclick="document.getElementById('fileInput').click()">
+        📂 Abrir .JSON / .TXT
+      </button>
+      <button class="btn" onclick="openBulkModal()">
+        📋 Colar Lote
+      </button>
+      <button class="btn" onclick="exportSyncJSON()">
+        💾 Baixar .JSON
+      </button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <button class="btn btn-primary" style="width: 100%; justify-content: center" onclick="createNewDeck()">
+          ➕ Novo Conjunto
+        </button>
+        <input
+          type="text"
+          id="deckSearchInput"
+          class="input"
+          placeholder="🔍 Buscar conjunto..."
+          oninput="renderDeckList()"
+        />
+      </div>
+      <div id="deckList" class="deck-list"></div>
+    </aside>
+
+    <main class="main" id="mainArea"></main>
+  </div>
+
+  <!-- MODAL DE COLAR EM LOTE -->
+  <div class="modal-backdrop" id="bulkModal">
+    <div class="modal">
+      <div style="display: flex; justify-content: space-between; align-items: center">
+        <h3>📋 Importar / Colar em Lote</h3>
+        <button class="btn btn-sm" onclick="closeBulkModal()">✕</button>
+      </div>
+      <p style="font-size: 13px; color: var(--text-sec); line-height: 1.5">
+        Cole abaixo um <strong>JSON do App</strong>, um texto no formato <code>#CONJUNTO: / #CARTÃO / FRENTE: / VERSO:</code>,
+        ou linhas separadas por <code>;</code> ou <code>TAB</code>:
+      </p>
+      <textarea id="bulkTextarea" rows="10" placeholder="#CARTÃO
+FRENTE: Pergunta
+VERSO: Resposta"></textarea>
+      <div style="display: flex; justify-content: flex-end; gap: 10px">
+        <button class="btn" onclick="closeBulkModal()">Cancelar</button>
+        <button class="btn btn-primary" onclick="processBulkPaste()">Importar Agora</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL DE IMAGEM / ÍCONE ILUSTRATIVO -->
+  <div class="modal-backdrop" id="mediaModal">
+    <div class="modal">
+      <div style="display: flex; justify-content: space-between; align-items: center">
+        <h3>🖼️ Adicionar Imagem ou Ícone Ilustrativo</h3>
+        <button class="btn btn-sm" onclick="closeMediaModal()">✕</button>
+      </div>
+
+      <p style="font-size: 12px; color: var(--text-sec)">
+        💡 <strong>Dica rápida:</strong> Você também pode simplesmente apertar <kbd>Ctrl + V</kbd> dentro de qualquer campo de Frente ou Verso para colar um Print da tela!
+      </p>
+
+      <div style="display: flex; gap: 10px; flex-wrap: wrap">
+        <button class="btn btn-primary" onclick="document.getElementById('imageFileInput').click()">
+          💻 Escolher Foto do Computador (Sincroniza via Wi-Fi)
+        </button>
+      </div>
+
+      <div style="border-top: 1px solid var(--border); padding-top: 12px">
+        <label style="font-size: 12px; color: var(--text-sec); display: block; margin-bottom: 6px">
+          🌐 Ou cole o link direto de uma imagem da internet (https://...):
+        </label>
+        <div style="display: flex; gap: 8px">
+          <input type="text" id="imageUrlInput" class="input" placeholder="https://exemplo.com/imagem.jpg" />
+          <button class="btn btn-success" onclick="insertImageUrlFromModal()">Inserir Link</button>
+        </div>
+      </div>
+
+      <div style="border-top: 1px solid var(--border); padding-top: 12px">
+        <label style="font-size: 12px; color: var(--text-sec); display: block; margin-bottom: 8px">
+          🎨 Ou escolha um Ícone / Emoji Ilustrativo (Peso Zero, 100% Offline no App):
+        </label>
+        <div class="icon-grid" id="iconPickerGrid"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const STORAGE_KEY = 'flashcards_web_studio_v1';
+
+    const LANGUAGES = [
+      { code: 'pt-BR', label: '🇧🇷 Português (pt-BR)' },
+      { code: 'en-US', label: '🇺🇸 Inglês EUA (en-US)' },
+      { code: 'en-GB', label: '🇬🇧 Inglês UK (en-GB)' },
+      { code: 'es-ES', label: '🇪🇸 Espanhol (es-ES)' },
+      { code: 'fr-FR', label: '🇫🇷 Francês (fr-FR)' },
+      { code: 'de-DE', label: '🇩🇪 Alemão (de-DE)' },
+      { code: 'it-IT', label: '🇮🇹 Italiano (it-IT)' },
+      { code: 'ja-JP', label: '🇯🇵 Japonês (ja-JP)' }
+    ];
+
+    const ILLUSTRATIVE_ICONS = [
+      { tag: '<icone size=80>bulb</icone>', label: '💡 Ideia (bulb)' },
+      { tag: '<icone size=80>book</icone>', label: '📖 Livro (book)' },
+      { tag: '<icone size=80>globe</icone>', label: '🌍 Globo (globe)' },
+      { tag: '<icone size=80>chatbubbles</icone>', label: '💬 Conversa' },
+      { tag: '<icone size=80>rocket</icone>', label: '🚀 Foguete' },
+      { tag: '<icone size=80>medkit</icone>', label: '🏥 Saúde' },
+      { tag: '<icone size=80>flask</icone>', label: '🧪 Ciência' },
+      { tag: '<icone size=80>code-slash</icone>', label: '💻 Código' },
+      { tag: '<icone size=80>musical-notes</icone>', label: '🎵 Música' },
+      { tag: '<icone size=80>Airplane</icone>', label: '✈️ Viagem' },
+      { tag: '<icone size=80>cart</icone>', label: '🛒 Compras' },
+      { tag: '<icone size=80>time</icone>', label: '⏰ Tempo' },
+      { tag: '<icone size=80>warning</icone>', label: '⚠️ Atenção' },
+      { tag: '<icone size=80>trophy</icone>', label: '🏆 Troféu' },
+      { tag: '<icone size=80>heart</icone>', label: '❤️ Coração' },
+      { tag: '<icone size=80>star</icone>', label: '⭐ Estrela' }
+    ];
+
+    let state = {
+      sets: [],
+      deletedDeckIds: [],
+      deletedCardIds: [],
+      selectedDeckId: null,
+      cardSearch: '',
+      statusFilter: 'all',
+      lastFocusedInputId: 'quickFront',
+      wifiConnected: false,
+      wifiIps: [],
+      lastServerUpdatedAt: 0
+    };
+
+    const genId = () => `${Date.now()}-${Math.floor(Math.random() * 100000)}`;
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.style.display = 'block';
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => { t.style.display = 'none'; }, 3500);
+    }
+
+    // COMUNICAÇÃO WI-FI COM O SERVIDOR LOCAL (PORTA 3000)
+    async function checkWifiServer() {
+      const badge = document.getElementById('wifiBadge');
+      try {
+        const res = await fetch('/api/info');
+        if (!res.ok) throw new Error('Offline');
+        const info = await res.json();
+        state.wifiConnected = true;
+        state.wifiIps = info.ips || [];
+        const ipText = state.wifiIps[0] ? `${state.wifiIps[0]}:${info.port}` : `localhost:${info.port}`;
+        badge.className = 'wifi-badge';
+        badge.innerHTML = `🟢 Wi-Fi Ativo — Digite no App: <strong>${ipText}</strong>`;
+
+        // Se o App acabou de enviar dados novos para o servidor Wi-Fi, carrega automaticamente!
+        if (info.updatedAt > state.lastServerUpdatedAt && info.source === 'app' && info.setsCount > 0) {
+          await pullFromWifiServer(true);
+        }
+      } catch (e) {
+        state.wifiConnected = false;
+        badge.className = 'wifi-badge offline';
+        badge.textContent = '🟠 Modo Arquivo Local (Rode "npm run studio" p/ Wi-Fi)';
+      }
+    }
+
+    async function pullFromWifiServer(silent = false) {
+      try {
+        const res = await fetch('/api/sync');
+        if (!res.ok) throw new Error('Servidor Wi-Fi não respondeu');
+        const data = await res.json();
+        if (!data.sets || data.sets.length === 0) {
+          if (!silent) showToast('ℹ️ O servidor Wi-Fi ainda não recebeu cartões do App. No App, toque em "Enviar para o Site"!');
+          return;
+        }
+        state.lastServerUpdatedAt = data.updatedAt || Date.now();
+        state.sets = data.sets;
+        state.deletedDeckIds = data.deletedDeckIds || [];
+        state.deletedCardIds = data.deletedCardIds || [];
+        state.selectedDeckId = state.sets[0] ? state.sets[0].id : null;
+        saveState(false);
+        renderAll();
+        showToast(`✅ Recebidos ${state.sets.length} conjuntos do App via Wi-Fi!`);
+      } catch (e) {
+        if (!silent) showToast('❌ Servidor Wi-Fi indisponível. Execute "npm run studio" no terminal.');
+      }
+    }
+
+    async function pushToWifiServer(showFeedback = false) {
+      if (!state.wifiConnected) return;
+      try {
+        const payload = {
+          type: 'flashcards_sync_v1',
+          source: 'web',
+          deletedDeckIds: state.deletedDeckIds,
+          deletedCardIds: state.deletedCardIds,
+          sets: state.sets
+        };
+        const res = await fetch('/api/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const out = await res.json();
+        if (out.ok) {
+          state.lastServerUpdatedAt = out.updatedAt;
+          if (showFeedback) showToast('📡 Pronto! Agora toque em "Receber do Site" lá no seu App!');
+        }
+      } catch (e) {
+        if (showFeedback) showToast('❌ Falha ao enviar para o servidor Wi-Fi.');
+      }
+    }
+
+    function saveState(syncWithWifi = true) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          sets: state.sets,
+          deletedDeckIds: state.deletedDeckIds,
+          deletedCardIds: state.deletedCardIds,
+          selectedDeckId: state.selectedDeckId
+        }));
+      } catch (err) {}
+      updateTopStats();
+      if (syncWithWifi && state.wifiConnected) {
+        clearTimeout(window.__wifiPushTimer);
+        window.__wifiPushTimer = setTimeout(() => pushToWifiServer(false), 450);
+      }
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          state.sets = Array.isArray(parsed.sets) ? parsed.sets : [];
+          state.deletedDeckIds = Array.isArray(parsed.deletedDeckIds) ? parsed.deletedDeckIds : [];
+          state.deletedCardIds = Array.isArray(parsed.deletedCardIds) ? parsed.deletedCardIds : [];
+          state.selectedDeckId = parsed.selectedDeckId || (state.sets[0] && state.sets[0].id) || null;
+        }
+      } catch (e) {}
+      if (state.sets.length === 0) {
+        const initialId = genId();
+        state.sets.push({
+          id: initialId,
+          title: 'Meu Primeiro Conjunto',
+          description: 'Criado no Flashcards Web Studio',
+          frontLanguage: 'pt-BR',
+          backLanguage: 'en-US',
+          priority: 0,
+          cards: []
+        });
+        state.selectedDeckId = initialId;
+      }
+      renderAll();
+      checkWifiServer();
+      setInterval(checkWifiServer, 4000);
+    }
+
+    function updateTopStats() {
+      document.getElementById('statDecks').textContent = state.sets.length;
+      document.getElementById('statCards').textContent = state.sets.reduce((acc, s) => acc + (s.cards ? s.cards.length : 0), 0);
+      document.getElementById('statDeleted').textContent = state.deletedDeckIds.length + state.deletedCardIds.length;
+    }
+
+    function renderAll() {
+      updateTopStats();
+      renderDeckList();
+      renderMainArea();
+    }
+
+    function renderDeckList() {
+      const listEl = document.getElementById('deckList');
+      const query = (document.getElementById('deckSearchInput').value || '').trim().toLowerCase();
+      const filtered = state.sets.filter(s => !query || (s.title || '').toLowerCase().includes(query));
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = `<div class="empty-state" style="padding: 24px 10px">Nenhum conjunto encontrado.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(deck => {
+        const count = deck.cards ? deck.cards.length : 0;
+        const isActive = deck.id === state.selectedDeckId;
+        return `
+          <div class="deck-item ${isActive ? 'active' : ''}" onclick="selectDeck('${escapeAttr(deck.id)}')">
+            <div style="flex: 1; min-width: 0">
+              <div class="deck-item-title">${escapeHtml(deck.title || 'Sem título')}</div>
+              <div class="deck-item-meta">
+                <span>🃏 ${count}</span>
+                ${deck.priority > 0 ? `<span class="badge badge-p">P${deck.priority}</span>` : ''}
+                <span class="badge">${escapeHtml(deck.frontLanguage || 'pt-BR')} → ${escapeHtml(deck.backLanguage || 'en-US')}</span>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function selectDeck(id) {
+      state.selectedDeckId = id;
+      saveState(false);
+      renderDeckList();
+      renderMainArea();
+    }
+
+    function createNewDeck() {
+      const newDeck = {
+        id: genId(),
+        title: `Novo Conjunto ${state.sets.length + 1}`,
+        description: '',
+        frontLanguage: 'pt-BR',
+        backLanguage: 'en-US',
+        priority: 0,
+        cards: []
+      };
+      state.sets.unshift(newDeck);
+      state.selectedDeckId = newDeck.id;
+      saveState();
+      renderAll();
+      showToast('Conjunto criado!');
+    }
+
+    function deleteCurrentDeck() {
+      const deck = getSelectedDeck();
+      if (!deck) return;
+      if (!confirm(`Excluir o conjunto "${deck.title}" e seus ${deck.cards.length} cartões?`)) return;
+      state.deletedDeckIds.push(deck.id);
+      (deck.cards || []).forEach(c => { if (c.id) state.deletedCardIds.push(c.id); });
+      state.sets = state.sets.filter(s => s.id !== deck.id);
+      state.selectedDeckId = state.sets[0] ? state.sets[0].id : null;
+      saveState();
+      renderAll();
+    }
+
+    function getSelectedDeck() {
+      return state.sets.find(s => s.id === state.selectedDeckId) || null;
+    }
+
+    function updateDeckField(field, value) {
+      const deck = getSelectedDeck();
+      if (!deck) return;
+      deck[field] = field === 'priority' ? Math.max(0, parseInt(value || '0', 10)) : value;
+      saveState();
+      renderDeckList();
+    }
+
+    function extractImagePreviewHtml(text = '') {
+      const imgMatch = /<img[^>]*>([\s\S]*?)<\/img>/i.exec(text);
+      if (imgMatch && imgMatch[1]) {
+        const rawUri = imgMatch[1].trim();
+        const src = rawUri.startsWith('local://')
+          ? `/images/${rawUri.replace('local://', '')}`
+          : rawUri;
+        return `
+          <div class="thumb-preview">
+            <img src="${escapeAttr(src)}" alt="Preview" onerror="this.style.display='none'" />
+            <span>🖼️ Imagem Ilustrativa</span>
+          </div>
+        `;
+      }
+      const iconMatch = /<icone[^>]*>([\s\S]*?)<\/icone>/i.exec(text);
+      if (iconMatch && iconMatch[1]) {
+        return `<div class="thumb-preview"><span>🎨 Ícone: <strong>${escapeHtml(iconMatch[1].trim())}</strong></span></div>`;
+      }
+      return '';
+    }
+
+    function renderMainArea() {
+      const mainEl = document.getElementById('mainArea');
+      const deck = getSelectedDeck();
+
+      if (!deck) {
+        mainEl.innerHTML = `<div class="empty-state"><h2>Selecione ou crie um conjunto</h2></div>`;
+        return;
+      }
+
+      const langOptionsFront = LANGUAGES.map(l =>
+        `<option value="${l.code}" ${deck.frontLanguage === l.code ? 'selected' : ''}>Frente: ${l.label}</option>`
+      ).join('');
+      const langOptionsBack = LANGUAGES.map(l =>
+        `<option value="${l.code}" ${deck.backLanguage === l.code ? 'selected' : ''}>Verso: ${l.label}</option>`
+      ).join('');
+
+      mainEl.innerHTML = `
+        <div class="deck-header">
+          <div class="deck-fields">
+            <input type="text" class="input" style="max-width: 240px; font-weight: 700" value="${escapeAttr(deck.title || '')}" placeholder="Título" oninput="updateDeckField('title', this.value)" />
+            <input type="text" class="input" style="max-width: 220px" value="${escapeAttr(deck.description || '')}" placeholder="Descrição" oninput="updateDeckField('description', this.value)" />
+            <select style="width: 185px" onchange="updateDeckField('frontLanguage', this.value)">${langOptionsFront}</select>
+            <select style="width: 185px" onchange="updateDeckField('backLanguage', this.value)">${langOptionsBack}</select>
+            <div style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-sec)">
+              <span>Prioridade:</span>
+              <input type="number" min="0" class="input" style="width: 64px" value="${deck.priority || 0}" oninput="updateDeckField('priority', this.value)" />
+            </div>
+          </div>
+          <button class="btn btn-danger btn-sm" onclick="deleteCurrentDeck()">🗑️ Excluir Conjunto</button>
+        </div>
+
+        <div class="quick-add">
+          <div class="quick-add-header">
+            <span>⚡ <strong>Novo Cartão</strong> — <kbd>Ctrl + Enter</kbd> adiciona | <kbd>Ctrl + V</kbd> cola um Print da tela como imagem!</span>
+            <div class="tag-pills">
+              <button class="btn btn-sm btn-primary" type="button" onclick="openMediaModal()">🖼️ + Imagem / Ícone</button>
+              <button class="btn btn-sm" type="button" onclick="insertVoiceTag('en')">&lt;en&gt;...&lt;/en&gt;</button>
+              <button class="btn btn-sm" type="button" onclick="insertVoiceTag('mudo')">&lt;mudo&gt;...&lt;/mudo&gt;</button>
+            </div>
+          </div>
+          <div class="quick-add-grid">
+            <textarea id="quickFront" placeholder="Frente (Pergunta ou Ctrl+V p/ print)..." onfocus="state.lastFocusedInputId = this.id" onkeydown="handleQuickKeydown(event)"></textarea>
+            <textarea id="quickBack" placeholder="Verso (Resposta ou Ctrl+V p/ print)..." onfocus="state.lastFocusedInputId = this.id" onkeydown="handleQuickKeydown(event)"></textarea>
+            <div style="display: flex; flex-direction: column; gap: 6px">
+              <input type="text" id="quickTag" class="input" placeholder="Tag (opcional)" onkeydown="handleQuickKeydown(event)" />
+              <label style="font-size: 12px; color: var(--text-sec); display: flex; align-items: center; gap: 6px; cursor: pointer">
+                <input type="checkbox" id="quickImportant" /> ⭐ Importante
+              </label>
+            </div>
+            <button class="btn btn-primary" style="height: 54px; padding: 0 18px" onclick="addQuickCard()">➕ Adicionar</button>
+          </div>
+        </div>
+
+        <div class="filter-bar">
+          <input type="text" class="input" style="max-width: 340px" placeholder="🔍 Filtrar cartões..." value="${escapeAttr(state.cardSearch)}" oninput="state.cardSearch = this.value; renderCardsRows()" />
+          <select style="width: 190px" onchange="state.statusFilter = this.value; renderCardsRows()">
+            <option value="all" ${state.statusFilter === 'all' ? 'selected' : ''}>Todos os Cartões</option>
+            <option value="important" ${state.statusFilter === 'important' ? 'selected' : ''}>⭐ Apenas Importantes</option>
+            <option value="new" ${state.statusFilter === 'new' ? 'selected' : ''}>🆕 Novos</option>
+            <option value="learned" ${state.statusFilter === 'learned' ? 'selected' : ''}>✅ Dominados (Good/Easy)</option>
+            <option value="errors" ${state.statusFilter === 'errors' ? 'selected' : ''}>❌ Com Dificuldade</option>
+          </select>
+        </div>
+
+        <div class="cards-container">
+          <table class="cards-table">
+            <thead>
+              <tr>
+                <th style="width: 38px">#</th>
+                <th style="width: 42%">Frente (Pergunta)</th>
+                <th style="width: 42%">Verso (Resposta)</th>
+                <th style="width: 125px">Tag</th>
+                <th style="width: 42px; text-align: center">⭐</th>
+                <th style="width: 85px">Status</th>
+                <th style="width: 48px"></th>
+              </tr>
+            </thead>
+            <tbody id="cardsTableBody"></tbody>
+          </table>
+        </div>
+      `;
+
+      renderCardsRows();
+    }
+
+    function renderCardsRows() {
+      const deck = getSelectedDeck();
+      const tbody = document.getElementById('cardsTableBody');
+      if (!deck || !tbody) return;
+
+      const q = (state.cardSearch || '').trim().toLowerCase();
+      const filtered = (deck.cards || []).filter(c => {
+        if (state.statusFilter === 'important' && !c.isImportant) return false;
+        if (state.statusFilter === 'new' && (c.difficultyStatus || 'new') !== 'new') return false;
+        if (state.statusFilter === 'learned' && !['good', 'easy'].includes(c.difficultyStatus)) return false;
+        if (state.statusFilter === 'errors' && !['again', 'hard'].includes(c.difficultyStatus)) return false;
+        if (!q) return true;
+        return (c.front || '').toLowerCase().includes(q) ||
+               (c.back || '').toLowerCase().includes(q) ||
+               (c.tag || '').toLowerCase().includes(q);
+      });
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7" class="empty-state">Nenhum cartão listado. Adicione acima ou clique em "🔄 Puxar do App (Wi-Fi)"!</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map((card, idx) => {
+        const status = card.difficultyStatus || 'new';
+        const statusClass = ['good', 'easy'].includes(status) ? 'status-good' : (['hard', 'again'].includes(status) ? 'status-hard' : 'status-new');
+
+        return `
+          <tr>
+            <td style="color: var(--text-sec); font-size: 12px; padding-top: 14px">${idx + 1}</td>
+            <td>
+              <textarea id="front-${escapeAttr(card.id)}" class="cell-textarea" onfocus="state.lastFocusedInputId = this.id" oninput="updateCardField('${escapeAttr(card.id)}', 'front', this.value)">${escapeHtml(card.front || '')}</textarea>
+              <div id="preview-front-${escapeAttr(card.id)}">${extractImagePreviewHtml(card.front)}</div>
+            </td>
+            <td>
+              <textarea id="back-${escapeAttr(card.id)}" class="cell-textarea" onfocus="state.lastFocusedInputId = this.id" oninput="updateCardField('${escapeAttr(card.id)}', 'back', this.value)">${escapeHtml(card.back || '')}</textarea>
+              <div id="preview-back-${escapeAttr(card.id)}">${extractImagePreviewHtml(card.back)}</div>
+            </td>
+            <td>
+              <input type="text" class="input" value="${escapeAttr(card.tag || '')}" placeholder="Sem tag" oninput="updateCardField('${escapeAttr(card.id)}', 'tag', this.value)" />
+            </td>
+            <td style="text-align: center; padding-top: 12px">
+              <button class="star-btn ${card.isImportant ? 'active' : ''}" onclick="toggleCardImportant('${escapeAttr(card.id)}')">⭐</button>
+            </td>
+            <td style="padding-top: 14px">
+              <span class="status-pill ${statusClass}">${escapeHtml(status)}</span>
+            </td>
+            <td style="padding-top: 10px; text-align: right">
+              <button class="btn btn-danger btn-sm" onclick="deleteCard('${escapeAttr(card.id)}')">🗑️</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function handleQuickKeydown(e) {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        addQuickCard();
+      }
+    }
+
+    function addQuickCard() {
+      const deck = getSelectedDeck();
+      if (!deck) return;
+      const frontEl = document.getElementById('quickFront');
+      const backEl = document.getElementById('quickBack');
+      const tagEl = document.getElementById('quickTag');
+      const impEl = document.getElementById('quickImportant');
+
+      const front = (frontEl.value || '').trim();
+      const back = (backEl.value || '').trim();
+      if (!front || !back) {
+        showToast('⚠️ Preencha Frente e Verso!');
+        return;
+      }
+
+      deck.cards.unshift({
+        id: genId(),
+        front,
+        back,
+        tag: (tagEl.value || '').trim() || null,
+        isImportant: impEl.checked ? 1 : 0,
+        difficultyStatus: 'new',
+        ease_factor: 250,
+        next_review_date: Date.now()
+      });
+
+      frontEl.value = '';
+      backEl.value = '';
+      impEl.checked = false;
+      frontEl.focus();
+      saveState();
+      renderDeckList();
+      renderCardsRows();
+      showToast('✅ Cartão adicionado e sincronizado!');
+    }
+
+    function updateCardField(cardId, field, value) {
+      const deck = getSelectedDeck();
+      if (!deck) return;
+      const card = deck.cards.find(c => c.id === cardId);
+      if (!card) return;
+      card[field] = field === 'tag' ? (value.trim() || null) : value;
+      if (field === 'front' || field === 'back') {
+        const previewEl = document.getElementById(`preview-${field}-${cardId}`);
+        if (previewEl) previewEl.innerHTML = extractImagePreviewHtml(value);
+      }
+      saveState();
+    }
+
+    function toggleCardImportant(cardId) {
+      const deck = getSelectedDeck();
+      if (!deck) return;
+      const card = deck.cards.find(c => c.id === cardId);
+      if (!card) return;
+      card.isImportant = card.isImportant ? 0 : 1;
+      saveState();
+      renderCardsRows();
+    }
+
+    function deleteCard(cardId) {
+      const deck = getSelectedDeck();
+      if (!deck) return;
+      state.deletedCardIds.push(cardId);
+      deck.cards = deck.cards.filter(c => c.id !== cardId);
+      saveState();
+      renderDeckList();
+      renderCardsRows();
+    }
+
+    // IMAGENS E ÍCONES ILUSTRATIVOS (CTRL+V, UPLOAD COMPRIMIDO E ÍCONES)
+    function insertSnippetIntoFocusedField(snippet) {
+      const el = document.getElementById(state.lastFocusedInputId) || document.getElementById('quickFront');
+      if (!el) return;
+      const current = el.value || '';
+      el.value = current ? `${snippet}\n${current}` : snippet;
+      el.dispatchEvent(new Event('input'));
+      el.focus();
+    }
+
+    function compressImageFileToBase64(file, maxWidth = 520, quality = 0.78) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onload = () => {
+            const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(img.width * scale);
+            canvas.height = Math.round(img.height * scale);
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          };
+          img.onerror = reject;
+          img.src = e.target.result;
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function handleImageFileUpload(file) {
+      if (!file) return;
+      try {
+        showToast('⏳ Comprimindo imagem ilustrativa...');
+        const compressedBase64 = await compressImageFileToBase64(file);
+
+        if (state.wifiConnected) {
+          const res = await fetch('/api/images', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ base64: compressedBase64, ext: 'jpg' })
+          });
+          const data = await res.json();
+          if (data.ok) {
+            insertSnippetIntoFocusedField(`<img>${data.tagValue}</img>`);
+            closeMediaModal();
+            showToast('🖼️ Imagem salva no Servidor Wi-Fi e inserida no cartão!');
+            return;
+          }
+        }
+
+        // Fallback se estiver sem servidor Wi-Fi
+        insertSnippetIntoFocusedField(`<img>${compressedBase64}</img>`);
+        closeMediaModal();
+        showToast('🖼️ Imagem comprimida inserida no cartão!');
+      } catch (err) {
+        showToast('❌ Erro ao processar a imagem.');
+      }
+    }
+
+    // Listener Global para Colar Print (Ctrl + V)
+    document.addEventListener('paste', (e) => {
+      const items = (e.clipboardData || e.originalEvent.clipboardData || {}).items || [];
+      for (const item of items) {
+        if (item.type && item.type.indexOf('image') === 0) {
+          e.preventDefault();
+          const file = item.getAsFile();
+          handleImageFileUpload(file);
+          return;
+        }
+      }
+    });
+
+    document.getElementById('imageFileInput').addEventListener('change', (ev) => {
+      const file = ev.target.files[0];
+      if (file) handleImageFileUpload(file);
+      ev.target.value = '';
+    });
+
+    function openMediaModal() {
+      const grid = document.getElementById('iconPickerGrid');
+      grid.innerHTML = ILLUSTRATIVE_ICONS.map(ic => `
+        <button class="btn btn-sm" style="justify-content: flex-start" onclick="insertSnippetIntoFocusedField('${escapeAttr(ic.tag)}'); closeMediaModal();">
+          ${escapeHtml(ic.label)}
+        </button>
+      `).join('');
+      document.getElementById('imageUrlInput').value = '';
+      document.getElementById('mediaModal').classList.add('open');
+    }
+
+    function closeMediaModal() {
+      document.getElementById('mediaModal').classList.remove('open');
+    }
+
+    function insertImageUrlFromModal() {
+      const url = (document.getElementById('imageUrlInput').value || '').trim();
+      if (!url) return;
+      insertSnippetIntoFocusedField(`<img>${url}</img>`);
+      closeMediaModal();
+      showToast('🌐 Link de imagem inserido!');
+    }
+
+    function insertVoiceTag(tagName) {
+      const el = document.getElementById(state.lastFocusedInputId) || document.getElementById('quickFront');
+      if (!el) return;
+      const start = el.selectionStart || 0;
+      const end = el.selectionEnd || 0;
+      const text = el.value || '';
+      const selected = text.substring(start, end) || 'texto';
+      el.value = text.substring(0, start) + `<${tagName}>${selected}</${tagName}>` + text.substring(end);
+      el.dispatchEvent(new Event('input'));
+      el.focus();
+    }
+
+    // IMPORTAÇÃO DE ARQUIVO (.JSON ou .TXT)
+    document.getElementById('fileInput').addEventListener('change', (ev) => {
+      const file = ev.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        importRawContent(String(e.target.result || ''), file.name);
+        ev.target.value = '';
+      };
+      reader.readAsText(file, 'UTF-8');
+    });
+
+    function importRawContent(rawText, sourceName = '') {
+      const trimmed = rawText.replace(/^\uFEFF/, '').trim();
+      if (!trimmed) return;
+
+      if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+        try {
+          const data = JSON.parse(trimmed);
+          if (data && data.type === 'flashcards_sync_v1' && Array.isArray(data.sets)) {
+            const existingMap = new Map(state.sets.map(s => [s.id, s]));
+            data.sets.forEach(s => existingMap.set(s.id || genId(), s));
+            state.sets = Array.from(existingMap.values());
+            state.selectedDeckId = state.sets[0] ? state.sets[0].id : null;
+            saveState();
+            renderAll();
+            showToast(`✅ ${data.sets.length} conjunto(s) carregados!`);
+            return;
+          }
+        } catch (err) {}
+      }
+
+      if (trimmed.toUpperCase().includes('#CART') || trimmed.toUpperCase().includes('FRENTE:')) {
+        const blocks = trimmed.split(/(?=#CONJUNTO:)/i);
+        let importedCards = 0;
+        blocks.forEach(block => {
+          if (!block.trim()) return;
+          const lines = block.replace(/\r\n/g, '\n').split('\n');
+          let title = sourceName ? sourceName.replace(/\.[^.]+$/, '') : 'Conjunto Importado';
+          let description = '';
+          const parsedCards = [];
+          let currentCard = null;
+          let currentField = null;
+
+          lines.forEach(rawLine => {
+            const line = rawLine.trim();
+            if (!line) return;
+            const safeUpper = line.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+            if (safeUpper.startsWith('#CONJUNTO:')) title = line.substring(10).trim() || title;
+            else if (safeUpper.startsWith('#DESCRICAO:')) description = line.substring(11).trim();
+            else if (safeUpper === '#CARTAO') {
+              if (currentCard && currentCard.front && currentCard.back) parsedCards.push(currentCard);
+              currentCard = { id: genId(), front: '', back: '', tag: null, isImportant: 0, difficultyStatus: 'new' };
+              currentField = null;
+            } else if (safeUpper.startsWith('FRENTE:')) {
+              if (!currentCard || currentCard.front) {
+                if (currentCard && currentCard.front && currentCard.back) parsedCards.push(currentCard);
+                currentCard = { id: genId(), front: '', back: '', tag: null, isImportant: 0, difficultyStatus: 'new' };
+              }
+              currentCard.front = line.replace(/^FRENTE:\s*/i, '').trim();
+              currentField = 'front';
+            } else if (safeUpper.startsWith('VERSO:')) {
+              if (!currentCard) currentCard = { id: genId(), front: '', back: '', tag: null, isImportant: 0, difficultyStatus: 'new' };
+              currentCard.back = line.replace(/^VERSO:\s*/i, '').trim();
+              currentField = 'back';
+            } else if (safeUpper.startsWith('TAG:')) {
+              if (!currentCard) currentCard = { id: genId(), front: '', back: '', tag: null, isImportant: 0, difficultyStatus: 'new' };
+              currentCard.tag = line.replace(/^TAG:\s*/i, '').trim() || null;
+              currentField = 'tag';
+            } else if (currentCard && currentField) {
+              currentCard[currentField] = (currentCard[currentField] || '') + '\n' + line;
+            }
+          });
+          if (currentCard && currentCard.front && currentCard.back) parsedCards.push(currentCard);
+          if (parsedCards.length > 0) {
+            const newId = genId();
+            state.sets.unshift({ id: newId, title, description, frontLanguage: 'pt-BR', backLanguage: 'en-US', priority: 0, cards: parsedCards });
+            state.selectedDeckId = newId;
+            importedCards += parsedCards.length;
+          }
+        });
+        if (importedCards > 0) {
+          saveState();
+          renderAll();
+          showToast(`✅ ${importedCards} cartões importados!`);
+          return;
+        }
+      }
+    }
+
+    function exportSyncJSON() {
+      const payload = {
+        type: 'flashcards_sync_v1',
+        exportedAt: Date.now(),
+        deletedDeckIds: state.deletedDeckIds,
+        deletedCardIds: state.deletedCardIds,
+        sets: state.sets
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `flashcards_sync_${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function openBulkModal() {
+      document.getElementById('bulkTextarea').value = '';
+      document.getElementById('bulkModal').classList.add('open');
+    }
+    function closeBulkModal() {
+      document.getElementById('bulkModal').classList.remove('open');
+    }
+    function processBulkPaste() {
+      const text = document.getElementById('bulkTextarea').value;
+      closeBulkModal();
+      importRawContent(text, 'Colado em Lote');
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+    function escapeAttr(str) {
+      return String(str).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    loadState();
+  </script>
+</body>
+</html>

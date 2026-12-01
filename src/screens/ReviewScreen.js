@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useContext } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Alert, Modal, TextInput } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Alert, Modal, TextInput, Image } from 'react-native';
+import * as FileSystem from 'expo-file-system/legacy';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import * as Speech from 'expo-speech';
@@ -92,7 +93,19 @@ export function ReviewScreenComponent({ deck, cards = [], isAllMode = false }) {
   };
 
   const extractTopVisual = (text) => {
-    if (!text) return { iconName: 'brain', emoji: null, size: defaultIconSize, offset: defaultIconOffset, trimmedText: text };
+    if (!text) return { iconName: 'brain', emoji: null, imageUri: null, size: defaultIconSize, offset: defaultIconOffset, trimmedText: text };
+
+    const imgRegex = /<img[^>]*>([\s\S]*?)<\/img>/i;
+    const imgMatch = imgRegex.exec(text);
+    if (imgMatch && imgMatch[1]) {
+      const rawUri = imgMatch[1].trim();
+      const resolvedUri = rawUri.startsWith('local://')
+        ? `${FileSystem.documentDirectory}card_images/${rawUri.replace('local://', '')}`
+        : rawUri;
+      const trimmedText = text.replace(imgMatch[0], '').trim();
+      return { iconName: null, emoji: null, imageUri: resolvedUri, size: defaultIconSize, offset: defaultIconOffset, trimmedText };
+    }
+
     const iconRegex = /<icone(?:\s+size=(\d+))?\s*>([\s\S]*?)<\/icone>/i;
     const match = iconRegex.exec(text);
     if (match) {
@@ -102,7 +115,7 @@ export function ReviewScreenComponent({ deck, cards = [], isAllMode = false }) {
       const rawIcon = match[2].trim() || 'help-circle';
       const iconName = ICON_ALIASES[rawIcon] || rawIcon;
       const trimmedText = text.replace(match[0], '').trim();
-      return { iconName, emoji: null, size, offset: defaultIconOffset, trimmedText };
+      return { iconName, emoji: null, imageUri: null, size, offset: defaultIconOffset, trimmedText };
     }
 
     try {
@@ -113,13 +126,13 @@ export function ReviewScreenComponent({ deck, cards = [], isAllMode = false }) {
         const emojiStr = emojis.join('');
         const trimmedText = text.replace(emojiRegex, '').trim();
         // Aumentamos levemente o tamanho do emoji no lugar do icone
-        return { iconName: null, emoji: emojiStr, size: Math.max(defaultIconSize, 64), offset: defaultIconOffset, trimmedText };
+        return { iconName: null, emoji: emojiStr, imageUri: null, size: Math.max(defaultIconSize, 64), offset: defaultIconOffset, trimmedText };
       }
     } catch (e) {
       // Ignorar erros caso a regex não seja suportada
     }
 
-    return { iconName: null, emoji: null, size: defaultIconSize, offset: defaultIconOffset, trimmedText: text };
+    return { iconName: null, emoji: null, imageUri: null, size: defaultIconSize, offset: defaultIconOffset, trimmedText: text };
   };
 
   const onClose = () => navigation.goBack();
@@ -380,10 +393,18 @@ export function ReviewScreenComponent({ deck, cards = [], isAllMode = false }) {
 
         <View style={styles.cardContent}>
           {(() => {
-            const { iconName, emoji, size, offset, trimmedText } = extractTopVisual(flipped ? card.back : card.front);
+            const { iconName, emoji, imageUri, size, offset, trimmedText } = extractTopVisual(flipped ? card.back : card.front);
             return (
               <>
-                {iconName ? (
+                {imageUri ? (
+                  <View style={[styles.cardVisualBlock, { marginTop: offset }]}>
+                    <Image
+                      source={{ uri: imageUri }}
+                      style={{ width: 220, height: 155, borderRadius: 12 }}
+                      resizeMode="contain"
+                    />
+                  </View>
+                ) : iconName ? (
                   <View style={[styles.cardVisualBlock, { marginTop: offset }] }>
                     <Ionicons name={iconName} size={size} color={C.white} />
                   </View>
@@ -399,7 +420,7 @@ export function ReviewScreenComponent({ deck, cards = [], isAllMode = false }) {
                       { color: C.white },
                       cardFontSize ? { fontSize: flipped ? Math.max(14, cardFontSize * 0.75) : cardFontSize } : {}
                     ]} 
-                    text={trimmedText || (flipped ? card.back : card.front)}
+                    text={trimmedText || ''}
                   />
                 </View>
               </>

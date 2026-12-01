@@ -12,6 +12,7 @@
     "test:api": "node test-api-connection.js",
     "test:api-verbose": "node test-api-connection.js --verbose",
     "mcp": "expo-mcp --dev-server-url http://localhost:8081",
+    "studio": "node ./scripts/wifi-sync-server.js",
     "test": "npx jest"
   },
   "dependencies": {
